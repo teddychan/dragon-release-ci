@@ -251,6 +251,7 @@ def main():
     check_secrets_are_optional(wf)
     check_build_offset_wiring(wf, steps)
     check_bundle_inputs_wiring(wf, steps)
+    check_launch_agents_wiring(wf, steps)
     check_appcast_mirror_wiring(wf, steps)
     check_whats_new_export_wiring(text, steps, gate_idx)
     check_changelog_notes_wiring(steps)
@@ -336,6 +337,26 @@ def check_bundle_inputs_wiring(wf, steps):
                 if not line.lstrip().startswith(("#", "echo"))
                 and re.search(r"(?<![/\w])(?:Info\.plist|AppIcon\.icns)", line)]
         check("every bundle-input read in the assembly is path-qualified", not bare, bare)
+
+
+def check_launch_agents_wiring(wf, steps):
+    inputs = (wf.get(ON_KEY) or {}).get("workflow_call", {}).get("inputs") or {}
+    spec = inputs.get("swiftpm_launch_agents_dir") or {}
+    check("LaunchAgent packaging is opt-in", spec.get("default") == "" and spec.get("required") is False, spec)
+    names = [s.get("name") for s in steps]
+    assembly = "Assemble .app bundle [swiftpm]"
+    signing = "Sign (Developer ID + hardened runtime) [swiftpm]"
+    ordered = assembly in names and signing in names and names.index(assembly) < names.index(signing)
+    check("SwiftPM assembly precedes signing", ordered, names)
+    if assembly not in names:
+        return
+    step = steps[names.index(assembly)]
+    env = (step.get("env") or {}).get("SWIFTPM_LAUNCH_AGENTS_DIR")
+    check("assembly reads the LaunchAgent input via env", env == "${{ inputs.swiftpm_launch_agents_dir }}", env)
+    run = step.get("run") or ""
+    check("assembly skips LaunchAgents when the input is empty", 'if [ -n "$SWIFTPM_LAUNCH_AGENTS_DIR" ]; then' in run)
+    check("assembly embeds LaunchAgents in Contents/Library/LaunchAgents", bool(re.search(
+        r'^ *cp .* "\$APP/Contents/Library/LaunchAgents/"$', run, re.MULTILINE)))
 
 
 def check_appcast_mirror_wiring(wf, steps):
