@@ -92,6 +92,11 @@ on:
         type: string
         required: false
         default: ''
+      swiftpm_launch_agents_dir:
+        description: 'Optional repo-relative directory of LaunchAgent plists to embed in Contents/Library/LaunchAgents before signing.'
+        type: string
+        required: false
+        default: ''
       swiftpm_sparkle:
         description: 'Set CLIPMENU_SPARKLE=1 for the swiftpm build (embed Sparkle)'
         type: boolean
@@ -552,6 +557,7 @@ jobs:
           SWIFTPM_APP_NAME_TEMPLATE: ${{ inputs.swiftpm_app_name_template }}
           BUILD_NUMBER_OFFSET: ${{ inputs.build_number_offset }}
           BUNDLE_INPUTS_DIRECTORY: ${{ inputs.swiftpm_bundle_inputs_directory }}
+          SWIFTPM_LAUNCH_AGENTS_DIR: ${{ inputs.swiftpm_launch_agents_dir }}
         run: |
           set -euo pipefail
           # Mirror scripts/run.sh's bundle assembly (without launching). APP_NAME is
@@ -618,6 +624,19 @@ jobs:
           # a custom icon and falls back to the system default. §R16 checks the icon
           # positionally for the same reason — an app without one is not asked to invent one.
           [ -f "$INPUTS/AppIcon.icns" ] && cp "$INPUTS/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns" || true
+
+          if [ -n "$SWIFTPM_LAUNCH_AGENTS_DIR" ]; then
+            shopt -s nullglob
+            AGENTS=("$GITHUB_WORKSPACE/$SWIFTPM_LAUNCH_AGENTS_DIR/"*.plist)
+            shopt -u nullglob
+            if [ "${#AGENTS[@]}" -eq 0 ]; then
+              echo "::error::No LaunchAgent plists in $SWIFTPM_LAUNCH_AGENTS_DIR"
+              exit 1
+            fi
+            /usr/bin/plutil -lint "${AGENTS[@]}"
+            mkdir -p "$APP/Contents/Library/LaunchAgents"
+            cp "${AGENTS[@]}" "$APP/Contents/Library/LaunchAgents/"
+          fi
 
           # Copy every SwiftPM resource bundle (ClipMenu_ClipMenu.bundle, plus any
           # dependency's, e.g. DragonKit_DragonKit.bundle with the kit's localized
