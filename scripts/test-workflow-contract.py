@@ -14,6 +14,7 @@ Run: python3 scripts/test-workflow-contract.py
 """
 
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -259,6 +260,7 @@ def main():
     check_cask_gates_the_site_dispatch(steps)
     check_cask_bump_cannot_silently_no_op(steps)
     check_tap_token_preflight(steps, gate_idx)
+    check_keykey_install_txt(steps)
 
     print()
     print(f"{PASS} passed, {FAIL} failed")
@@ -775,6 +777,63 @@ def check_tap_token_preflight(steps, gate_idx):
     check("the tap token pre-flight is not made non-fatal",
           "|| true" not in (step.get("run") or "") and step.get("continue-on-error") is None,
           f"continue-on-error={step.get('continue-on-error')!r}")
+
+
+# The four Yahoo! KeyKey 2 input modes, as the staged Install.txt names them.
+KEYKEY_MODES = ("倉頡 (Cangjie)", "速成 (Simplex)", "注音 (Zhuyin)", "拼音 (Pinyin)")
+
+# Install.txt as the workflow stages it, pinned whole so a change to any other line shows up too.
+KEYKEY_INSTALL_TXT = """\
+Yahoo! KeyKey 2 — Install
+
+Install from this zip by copying the app into your Input Methods folder:
+
+1. Copy "YahooKeyKey2.app" into your Input Methods folder:
+       ~/Library/Input Methods/
+   (Create the folder if it does not exist. No admin password needed.)
+
+2. Log out and log back in. macOS only scans input methods at login.
+
+3. Open System Settings > Keyboard > Input Sources > "+",
+   choose Traditional Chinese, and add any of the Yahoo! KeyKey 2 modes:
+       倉頡 (Cangjie)   速成 (Simplex)   注音 (Zhuyin)   拼音 (Pinyin)
+
+4. Switch input source with Ctrl-Space and start typing.
+"""
+
+
+def check_keykey_install_txt(steps):
+    """Render the Install.txt the zip step stages for KeyKey and check what it says.
+
+    The text is written by printf lines inside the `Zip notarized app` step, so the check renders
+    those lines rather than searching the YAML for a phrase. Issue #39: the mode line named
+    three of KeyKey's four input modes and left out 注音 (Zhuyin).
+    """
+    zips = [s for s in steps if s.get("name") == "Zip notarized app"]
+    check("exactly one 'Zip notarized app' step", len(zips) == 1, [s.get("name") for s in steps])
+    if len(zips) != 1:
+        return
+    run = zips[0].get("run") or ""
+    block = re.search(r'^( *)\{\n.*?^\1\} > "\$STAGE/Install\.txt"$', run, re.MULTILINE | re.DOTALL)
+    check("the zip step writes Install.txt from one { ... } block", block is not None)
+    if block is None:
+        return
+    check("Install.txt is staged only when stage_install_txt is true",
+          'if [ "$STAGE_INSTALL_TXT" = "true" ]; then' in run[:block.start()])
+    # Render it the way bash would: `printf '%s\n' ARG...` prints each argument on its own line.
+    # Any other command inside the block fails the check rather than being skipped.
+    body = block.group(0).splitlines()[1:-1]
+    rendered, unknown = "", []
+    for line in body:
+        words = shlex.split(line)
+        if words[:2] != ["printf", "%s\\n"]:
+            unknown.append(line.strip())
+            continue
+        rendered += "".join(w + "\n" for w in words[2:])
+    check("the Install.txt block is only printf '%s\\n' lines", not unknown, unknown)
+    for mode in KEYKEY_MODES:
+        check(f"the rendered Install.txt lists {mode}", mode in rendered)
+    check("the rendered Install.txt matches the pinned text", rendered == KEYKEY_INSTALL_TXT, rendered)
 
 
 if __name__ == "__main__":
