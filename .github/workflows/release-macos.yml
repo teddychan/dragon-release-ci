@@ -985,7 +985,7 @@ jobs:
                 printf '%s\n' "2. Log out and log back in. macOS only scans input methods at login." ""
                 printf '%s\n' "3. Open System Settings > Keyboard > Input Sources > \"+\","
                 printf '%s\n' "   choose Traditional Chinese, and add any of the Yahoo! KeyKey 2 modes:"
-                printf '%s\n' "       倉頡 (Cangjie)   速成 (Simplex)   拼音 (Pinyin)" ""
+                printf '%s\n' "       倉頡 (Cangjie)   速成 (Simplex)   注音 (Zhuyin)   拼音 (Pinyin)" ""
                 printf '%s\n' "4. Switch input source with Ctrl-Space and start typing."
               } > "$STAGE/Install.txt"
             fi
