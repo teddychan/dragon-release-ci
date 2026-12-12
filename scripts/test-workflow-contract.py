@@ -818,9 +818,16 @@ def check_keykey_install_txt(steps):
     check("the zip step writes Install.txt from one { ... } block", block is not None)
     if block is None:
         return
+    env = (zips[0].get("env") or {}).get("STAGE_INSTALL_TXT")
+    check("the zip step reads STAGE_INSTALL_TXT from inputs.stage_install_txt",
+          env == "${{ inputs.stage_install_txt }}", env)
+    # The `if` must open directly above the block, so the block cannot sit in some other branch.
+    before = run[:block.start()].rstrip().splitlines()
     check("Install.txt is staged only when stage_install_txt is true",
-          'if [ "$STAGE_INSTALL_TXT" = "true" ]; then' in run[:block.start()])
-    # Render it the way bash would: `printf '%s\n' ARG...` prints each argument on its own line.
+          bool(before) and before[-1].strip() == 'if [ "$STAGE_INSTALL_TXT" = "true" ]; then',
+          before[-1:] if before else before)
+    # Render it the way bash would: `printf '%s\n' ARG...` prints each argument on its own line,
+    # and with no argument at all it still prints one empty line.
     # Any other command inside the block fails the check rather than being skipped.
     body = block.group(0).splitlines()[1:-1]
     rendered, unknown = "", []
@@ -829,7 +836,7 @@ def check_keykey_install_txt(steps):
         if words[:2] != ["printf", "%s\\n"]:
             unknown.append(line.strip())
             continue
-        rendered += "".join(w + "\n" for w in words[2:])
+        rendered += "".join(w + "\n" for w in (words[2:] or [""]))
     check("the Install.txt block is only printf '%s\\n' lines", not unknown, unknown)
     for mode in KEYKEY_MODES:
         check(f"the rendered Install.txt lists {mode}", mode in rendered)
